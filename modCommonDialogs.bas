@@ -1,35 +1,55 @@
+Attribute VB_Name = "CommDlg"
 Option Explicit
 
+' All Code Written (Or *Heavily* Modified) by Lewis Miller
+
 Public Const MAX_PATH As Long = 260
+Private Const MAX_PATH_BUF As Long = 4096
+Private Const LF_FACESIZE As Long = 32
 
+' Open/Save File Dialog flags
+Private Const OFN_OVERWRITEPROMPT As Long = &H2&
+Private Const OFN_HIDEREADONLY As Long = &H4&
+Private Const OFN_NOCHANGEDIR As Long = &H8&
+Private Const OFN_PATHMUSTEXIST As Long = &H800&
+Private Const OFN_FILEMUSTEXIST As Long = &H1000&
+Private Const OFN_EXPLORER As Long = &H80000
 
-' the following api calls and structures are used within this module
-Private Declare Function GetOpenFileName Lib "COMDLG32.DLL" Alias "GetOpenFileNameA" (opfn As OPENFILENAME) As Long
-Private Declare Function GetSaveFileName Lib "COMDLG32.DLL" Alias "GetSaveFileNameA" (opfn As OPENFILENAME) As Long
-Private Declare Function ChooseColor Lib "COMDLG32.DLL" Alias "ChooseColorA" (ptcc As TCHOOSECOLOR) As Long
-Private Declare Function ChooseFont Lib "COMDLG32.DLL" Alias "ChooseFontA" (ptcf As TCHOOSEFONT) As Long
-Private Declare Function SHBrowseForFolder Lib "SHELL32" (lpbi As BrowseInfo) As Long
-Private Declare Function SHGetPathFromIDList Lib "SHELL32" (ByVal pidList As Long, ByVal lpBuffer As String) As Long
-Private Declare Function SendMessageBrowse Lib "user32" Alias "SendMessageA" (ByVal hWnd As Long, ByVal wMsg As Long, ByVal wParam As Long, lParam As Any) As Long
+' ChooseColor flags
+Private Const CC_RGBINIT As Long = &H1&
+Private Const CC_SOLIDCOLOR As Long = &H80&
+
+' SHBrowseForFolder callback messages (Unicode)
+Private Const BFFM_INITIALIZED As Long = 1
+Private Const BFFM_SELCHANGED As Long = 2
+Private Const BFFM_SETSELECTIONW As Long = &H467&
+Private Const BFFM_SETSTATUSTEXTW As Long = &H468&
+
+Private Declare Function GetOpenFileNameW Lib "comdlg32.dll" (ByRef pOpenfilename As OPENFILENAMEW) As Long
+Private Declare Function GetSaveFileNameW Lib "comdlg32.dll" (ByRef pOpenfilename As OPENFILENAMEW) As Long
+Private Declare Function ChooseColorW Lib "comdlg32.dll" (ByRef ptcc As TCHOOSECOLOR) As Long
+Private Declare Function ChooseFontW Lib "comdlg32.dll" (ByRef ptcf As TCHOOSEFONTW) As Long
+Private Declare Function SHBrowseForFolderW Lib "shell32.dll" (ByRef lpbi As BROWSEINFOW) As Long
+Private Declare Function SHGetPathFromIDListW Lib "shell32.dll" (ByVal pidList As Long, ByVal lpBuffer As Long) As Long
+Private Declare Function SHParseDisplayName Lib "shell32.dll" (ByVal pszName As Long, ByVal pbc As Long, ByRef ppidl As Long, ByVal sfgaoIn As Long, ByRef psfgaoOut As Long) As Long
+Private Declare Function SendMessageW Lib "user32.dll" (ByVal hWnd As Long, ByVal wMsg As Long, ByVal wParam As Long, ByVal lParam As Long) As Long
 Private Declare Function GetSysColor Lib "user32.dll" (ByVal nIndex As Long) As Long
 Private Declare Function GetActiveWindow Lib "user32.dll" () As Long
-Private Declare Sub CoTaskMemFree Lib "ole32.dll" (ByVal pv As Any)
-Private Declare Sub ILFree Lib "shell32.dll" (ByVal pidl As Long)
+Private Declare Sub CoTaskMemFree Lib "ole32.dll" (ByVal pv As Long)
 
-Private Type BrowseInfo
-    hwndOwner As Long
-    pIDLRoot As Long
-    pszDisplayName As String
-    lpszTitle As String
-    ulFlags As BROWSE_OPTIONS
-    lpfnCallback As Long
-    lParam As Long
-    iImage As Long
+Private Type BROWSEINFOW
+    hWndOwner      As Long
+    pIDLRoot       As Long
+    pszDisplayName As Long
+    lpszTitle      As Long
+    ulFlags        As BROWSE_OPTIONS
+    lpfnCallback   As Long
+    lParam         As Long
+    iImage         As Long
 End Type
 
-' Dim BIF_NONE, BIF_RETURNONLYFSDIRS, BIF_DONTGOBELOWDOMAIN, BIF_STATUSTEXT, BIF_RETURNFSANCESTORS, BIF_EDITBOX, BIF_VALIDATE, BIF_NEWDIALOGSTYLE, BIF_BROWSEINCLUDEURLS, BIF_BROWSEFORCOMPUTER, BIF_BROWSEFORPRINTER, BIF_BROWSEINCLUDEFILES, BIF_SHAREABLE
 Public Enum BROWSE_OPTIONS
-    BIF_NONE = &H0   ' flag added to test for empty
+    BIF_NONE = &H0
     BIF_RETURNONLYFSDIRS = &H1
     BIF_DONTGOBELOWDOMAIN = &H2
     BIF_STATUSTEXT = &H4&
@@ -44,40 +64,40 @@ Public Enum BROWSE_OPTIONS
     BIF_SHAREABLE = &H8000
 End Enum
 
-Private Type LOGFONT
-    lfHeight As Long
-    lfWidth As Long
-    lfEscapement As Long
-    lfOrientation As Long
-    lfWeight As Long
-    lfItalic As Byte
-    lfUnderline As Byte
-    lfStrikeOut As Byte
-    lfCharSet As Byte
-    lfOutPrecision As Byte
-    lfClipPrecision As Byte
-    lfQuality As Byte
+Private Type LOGFONTW
+    lfHeight         As Long
+    lfWidth          As Long
+    lfEscapement     As Long
+    lfOrientation    As Long
+    lfWeight         As Long
+    lfItalic         As Byte
+    lfUnderline      As Byte
+    lfStrikeOut      As Byte
+    lfCharSet        As Byte
+    lfOutPrecision   As Byte
+    lfClipPrecision  As Byte
+    lfQuality        As Byte
     lfPitchAndFamily As Byte
-    lfFaceName(32) As Byte
+    lfFaceName(0 To LF_FACESIZE - 1) As Integer
 End Type
 
-Private Type TCHOOSEFONT
-    lStructSize As Long
-    hwndOwner As Long
-    hDC As Long  '  printer DC/IC or NULL
-    lpLogFont As Long        '  ptr. to a LOGFONT struct
-    iPointSize As Long         '  10 * size in points of selected font
-    flags As FontFlags    '  enum. type flags
-    rgbColors As Long        '  returned text color
-    lCustData As Long
-    lpfnHook As Long
-    lpTemplateName As String
-    hInstance As Long
-    lpszStyle As String        '  return the style field here, must be LF_FACESIZE or bigger
-    nFontType As Integer        '  same value reported to the EnumFonts call back with the extra FONTTYPE bits added
+Private Type TCHOOSEFONTW
+    lStructSize       As Long
+    hWndOwner         As Long
+    hDC               As Long
+    lpLogFont         As Long
+    iPointSize        As Long
+    Flags             As FontFlags
+    rgbColors         As Long
+    lCustData         As Long
+    lpfnHook          As Long
+    lpTemplateName    As Long
+    hInstance         As Long
+    lpszStyle         As Long
+    nFontType         As Integer
     MISSING_ALIGNMENT As Integer
-    nSizeMin As Long       '  minimum pt size allowed &
-    nSizeMax As Long       '  max pt size allowed if CF_LIMITSIZE is used
+    nSizeMin          As Long
+    nSizeMax          As Long
 End Type
 
 Public Enum FontFlags
@@ -95,6 +115,7 @@ Public Enum FontFlags
     FontAnsiOnly = &H400
     FontNoVectorFonts = &H800
     FontNoOEMFonst = FontNoVectorFonts
+    FontNoOEMFonts = FontNoVectorFonts
     FontNoSimulations = &H1000
     FontLimitSize = &H2000
     FontFixedPitchOnly = &H4000
@@ -117,267 +138,398 @@ Public Enum FontType
 End Enum
 
 Private Type TCHOOSECOLOR
-    lStructSize As Long
-    hwndOwner As Long
-    hInstance As Long
-    rgbResult As Long
-    lpCustColors As Long
-    flags As Long
-    lCustData As Long
-    lpfnHook As Long
+    lStructSize    As Long
+    hWndOwner      As Long
+    hInstance      As Long
+    rgbResult      As Long
+    lpCustColors   As Long
+    Flags          As Long
+    lCustData      As Long
+    lpfnHook       As Long
     lpTemplateName As Long
 End Type
 
-Private Type OPENFILENAME
-    lStructSize As Long
-    hwndOwner As Long
-    hInstance As Long
-    lpstrFilter As String
-    lpstrCusFilt(7) As Byte
-    nFilterIndex As Long
-    lpstrFile As String
-    nMaxFile As Long
-    lpstrFileTitle As String
-    nMaxFileTitle As Long
-    lpstrInitialDir As String
-    lpstrTitle As String
-    lpFlags As Long
-    nFiller(3) As Byte
-    lpstrDefExt As String
-    lCustData(11) As Byte
-    lpReserved As Long
-    dwReserved As Long
-    FlagsEx As Long
+Private Type OPENFILENAMEW
+    lStructSize       As Long
+    hWndOwner         As Long
+    hInstance         As Long
+    lpstrFilter       As Long
+    lpstrCustomFilter As Long
+    nMaxCustFilter    As Long
+    nFilterIndex      As Long
+    lpstrFile         As Long
+    nMaxFile          As Long
+    lpstrFileTitle    As Long
+    nMaxFileTitle     As Long
+    lpstrInitialDir   As Long
+    lpstrTitle        As Long
+    Flags             As Long
+    nFileOffset       As Integer
+    nFileExtension    As Integer
+    lpstrDefExt       As Long
+    lCustData         As Long
+    lpfnHook          As Long
+    lpTemplateName    As Long
+    pvReserved        As Long
+    dwReserved        As Long
+    FlagsEx           As Long
 End Type
 
 Private strCurrentDirectory As String
 
+' Shows the standard Windows Open File dialog (Unicode-aware).
+Public Function ShowOpen( _
+    Optional ByVal strFilter As String = "All Files (*.*)|*.*", _
+    Optional ByVal strDefaultPath As String = vbNullString, _
+    Optional ByVal strTitle As String = "Select File...", _
+    Optional ByVal strDefaultExt As String = vbNullString, _
+    Optional ByVal strInitDir As String = vbNullString, _
+    Optional ByVal strDefFileName As String = vbNullString) As String
 
-' the next 3 Show#### functions negate the need in most cases
-' to include the bastard child "comdlg32.ocx" with your application.
-' function Arguments are all optional and should be self explanatory...
-
-' ShowOpen() 'shows the open file dialog window
-' ShowSave() 'shows the save file dialog window
-' ShowColor() 'shows the choose color window
-' showfont() and showprint() dialog not yet done...
-
-' function relies on GetOpenFileName() api call and OPENFILENAME structure
-Function ShowOpen(Optional ByVal strFilter As String, Optional ByVal strDefaultPath As String, Optional ByVal strTitle As String, Optional ByVal strDefaultExt As String, Optional ByVal strInitDir As String) As String
-
-    ShowOpen = ShowDialogHelper(False, strFilter, strDefaultPath, strTitle, strDefaultExt, strInitDir)
-
+    ShowOpen = ShowDialogHelper(False, strFilter, strDefaultPath, strTitle, strDefaultExt, strInitDir, strDefFileName)
 End Function
 
-' function relies on GetSaveFileName() api call and OPENFILENAME structure
-Function ShowSave(Optional ByVal strFilter As String, Optional ByVal strDefaultPath As String, Optional ByVal strTitle As String, Optional ByVal strDefaultExt As String, Optional ByVal strInitDir As String) As String
+' Shows the standard Windows Save File dialog (Unicode-aware).
+Public Function ShowSave( _
+    Optional ByVal strFilter As String = "All Files (*.*)|*.*", _
+    Optional ByVal strDefaultPath As String = vbNullString, _
+    Optional ByVal strTitle As String = "Save File...", _
+    Optional ByVal strDefaultExt As String = vbNullString, _
+    Optional ByVal strInitDir As String = vbNullString, _
+    Optional ByVal strDefFileName As String = vbNullString) As String
 
-    ShowSave = ShowDialogHelper(True, strFilter, strDefaultPath, strTitle, strDefaultExt, strInitDir)
-
+    ShowSave = ShowDialogHelper(True, strFilter, strDefaultPath, strTitle, strDefaultExt, strInitDir, strDefFileName)
 End Function
 
-' this is a helper function for the ShowOpen and ShowSave functions. You should
-' not call this function from code. It initializes the OPENFILENAME structure.
-' this function relies on the GetActiveWindow() api call and OPENFILENAME structure
-Private Function ShowDialogHelper(ByVal ShowSaveDialog As Boolean, Optional ByVal strFilter As String, Optional ByVal strDefaultPath As String, Optional ByVal strTitle As String, Optional ByVal strDefaultExt As String, Optional ByVal strInitDir As String) As String
-    ' coded by Lewis Miller
+Private Function ShowDialogHelper( _
+    ByVal ShowSaveDialog As Boolean, _
+    Optional ByVal strFilter As String = "All Files (*.*)|*.*", _
+    Optional ByVal strDefaultPath As String = vbNullString, _
+    Optional ByVal strTitle As String = vbNullString, _
+    Optional ByVal strDefaultExt As String = vbNullString, _
+    Optional ByVal strInitDir As String = vbNullString, _
+    Optional ByVal strDefFileName As String = vbNullString) As String
 
-    Dim udtOpenFile As OPENFILENAME, lngResult As Long
+    Dim udtOpenFile As OPENFILENAMEW
+    Dim strFilterBuf As String
+    Dim strFile As String
+    Dim strFileTitle As String
+    Dim lngResult As Long
+    Dim nullPos As Long
 
-    On Error Resume Next
     If Len(strInitDir) = 0 Then strInitDir = CurDir$
-    If Len(strTitle) = 0 Then strTitle = "Select File..."
-    If Len(strFilter) = 0 Then strFilter = "All Files (*.*)|*.*"
-    With udtOpenFile
-        .lStructSize = 88 ' Len(udtOpenFile)
-        .hwndOwner = GetActiveWindow
-        .lpstrInitialDir = strInitDir
-        .lpstrDefExt = strDefaultExt
-        .lpstrTitle = strTitle
-        .lpstrFilter = Replace$(Replace$(strFilter, "|", vbNullChar), ":", vbNullChar) & vbNullChar & vbNullChar
-        .nFilterIndex = 1
-        .nMaxFile = 260
-        .nMaxFileTitle = 260
-        .lpstrFile = String$(260, vbNullChar)
-        .lpstrFileTitle = .lpstrFile
+    If Len(strTitle) = 0 Then
         If ShowSaveDialog Then
-            lngResult = GetSaveFileName(udtOpenFile)
+            strTitle = "Save File..."
         Else
-            lngResult = GetOpenFileName(udtOpenFile)
+            strTitle = "Select File..."
         End If
-        If lngResult Then
-            .nMaxFile = InStr(.lpstrFile, vbNullChar)
-            If .nMaxFile > 0 Then
-                .lpstrFile = Left$(.lpstrFile, .nMaxFile - 1)
-                If Len(.lpstrFile) > 0 Then
-                    ShowDialogHelper = .lpstrFile
-                    Exit Function
-                End If
-            End If
+    End If
+    If Len(strFilter) = 0 Then strFilter = "All Files (*.*)|*.*"
+
+    strFilterBuf = Replace$(strFilter, "|", vbNullChar) & vbNullChar & vbNullChar
+    strFile = String$(MAX_PATH_BUF, vbNullChar)
+    If Len(strDefFileName) > 0 And Len(strDefFileName) < MAX_PATH_BUF Then
+        Mid$(strFile, 1, Len(strDefFileName)) = strDefFileName
+    End If
+    strFileTitle = String$(512, vbNullChar)
+
+    With udtOpenFile
+        .lStructSize = LenB(udtOpenFile)
+        .hWndOwner = GetActiveWindow()
+        .lpstrFilter = StrPtr(strFilterBuf)
+        .nFilterIndex = 1
+        .lpstrFile = StrPtr(strFile)
+        .nMaxFile = Len(strFile)
+        .lpstrFileTitle = StrPtr(strFileTitle)
+        .nMaxFileTitle = Len(strFileTitle)
+        If Len(strInitDir) > 0 Then .lpstrInitialDir = StrPtr(strInitDir)
+        .lpstrTitle = StrPtr(strTitle)
+        If Len(strDefaultExt) > 0 Then .lpstrDefExt = StrPtr(strDefaultExt)
+        If ShowSaveDialog Then
+            .Flags = OFN_EXPLORER Or OFN_OVERWRITEPROMPT Or OFN_PATHMUSTEXIST Or OFN_HIDEREADONLY Or OFN_NOCHANGEDIR
+        Else
+            .Flags = OFN_EXPLORER Or OFN_FILEMUSTEXIST Or OFN_PATHMUSTEXIST Or OFN_HIDEREADONLY Or OFN_NOCHANGEDIR
         End If
-        ShowDialogHelper = strDefaultPath
     End With
 
-    On Error GoTo 0
+    If ShowSaveDialog Then
+        lngResult = GetSaveFileNameW(udtOpenFile)
+    Else
+        lngResult = GetOpenFileNameW(udtOpenFile)
+    End If
 
+    If lngResult <> 0 Then
+        nullPos = InStr(strFile, vbNullChar)
+        If nullPos > 1 Then
+            ShowDialogHelper = Left$(strFile, nullPos - 1)
+            Exit Function
+        End If
+    End If
+
+    ShowDialogHelper = strDefaultPath
 End Function
 
-' function relies on ChooseColor(), GetActiveWindow() api calls and TCHOOSECOLOR structure
-Public Function ShowColor(Optional ByVal DefColor As Long) As Long
-    ' coded by Lewis Miller
-
-    Dim UdtChooseCol As TCHOOSECOLOR
-    Dim CustomColors(15) As Long
+' Shows the Windows Color Picker dialog. Returns -1 if cancelled.
+Public Function ShowColor(Optional ByVal DefColor As Long = 0) As Long
+    Dim udtChooseCol As TCHOOSECOLOR
+    Dim CustomColors(0 To 15) As Long
     Dim X As Long
 
-    On Error Resume Next
-    With UdtChooseCol
-        .lStructSize = Len(UdtChooseCol)
-        .hwndOwner = GetActiveWindow
+    For X = 0 To 15
+        CustomColors(X) = GetSysColor(X)
+    Next X
+
+    With udtChooseCol
+        .lStructSize = LenB(udtChooseCol)
+        .hWndOwner = GetActiveWindow()
         .rgbResult = DefColor
-        .flags = 129    ' (Not (CC_ENABLEHOOK Or CC_ENABLETEMPLATE)) And (CC_RGBINIT Or CC_SOLIDCOLOR)
-        For X = 0 To 15
-            CustomColors(X) = GetSysColor(X)
-        Next X
+        .Flags = CC_RGBINIT Or CC_SOLIDCOLOR
         .lpCustColors = VarPtr(CustomColors(0))
-        If ChooseColor(UdtChooseCol) Then
-            ShowColor = .rgbResult
-        Else
-            ShowColor = -1
-        End If
     End With
-    On Error GoTo 0
 
+    If ChooseColorW(udtChooseCol) <> 0 Then
+        ShowColor = udtChooseCol.rgbResult
+    Else
+        ShowColor = -1
+    End If
 End Function
 
-' function relies on ChooseFont(), GetActiveWindow() api calls and TCHOOSEFONT,LOGFONT structures
-' FontColor is byref so it gets set on exit if you want the color chosen, set it to -1 at call to see if user chose a color
-Public Function ShowFont(Optional ByVal FontName As String = "Tahoma", Optional FontColor As Long = -1, Optional ByVal FontOptions As FontFlags = 323, Optional ByVal FontSize As Long, Optional ByVal FontBold As Boolean, Optional ByVal FontItalic As Boolean, Optional ByVal FontStrikethru As Boolean, Optional ByVal FontUnderline As Boolean) As StdFont
-    ' coded by lewis miller
-    Dim cf As TCHOOSEFONT
-    Dim lg As LOGFONT
-    Dim X As Long
+' Shows the Windows Font Picker dialog (Unicode-aware). Returns Nothing if cancelled.
+Public Function ShowFont( _
+    Optional ByVal FontName As String = "Segoe UI", _
+    Optional ByRef FontColor As Long = 0, _
+    Optional ByVal FontOptions As FontFlags = 321, _
+    Optional ByVal FontSize As Long = 9, _
+    Optional ByVal FontBold As Boolean = False, _
+    Optional ByVal FontItalic As Boolean = False, _
+    Optional ByVal FontStrikeThru As Boolean = False, _
+    Optional ByVal FontUnderline As Boolean = False) As StdFont
 
-    On Error Resume Next
+    Dim cf As TCHOOSEFONTW
+    Dim lg As LOGFONTW
+    Dim X As Long
+    Dim maxChars As Long
+    Dim printerDC As Long
+    Dim faceOut As String
+    Dim chCode As Integer
+
+    If Len(FontName) = 0 Then FontName = "Segoe UI"
+    If FontSize <= 0 Then FontSize = 9
+    If FontOptions = 0 Then FontOptions = FontScreenFonts Or FontInitToLogFont Or FontEffects
+
     With lg
         If FontBold Then .lfWeight = 700 Else .lfWeight = 400
-        If Len(FontName) = 0 Then FontName = "Tahoma"
-        For X = 1 To Len(FontName)
-            .lfFaceName(X - 1) = Asc(Mid$(FontName, X, 1))
+        maxChars = Len(FontName)
+        If maxChars > LF_FACESIZE - 1 Then maxChars = LF_FACESIZE - 1
+        For X = 1 To maxChars
+            .lfFaceName(X - 1) = AscW(Mid$(FontName, X, 1))
         Next X
-        .lfItalic = FontItalic
-        .lfStrikeOut = FontStrikethru
-        .lfUnderline = FontUnderline
-        If FontSize = 0 Then FontSize = 8
-        .lfHeight = -((FontSize * (1440 / Screen.TwipsPerPixelY)) / 72)
+        .lfFaceName(maxChars) = 0
+        If FontItalic Then .lfItalic = 1
+        If FontStrikeThru Then .lfStrikeOut = 1
+        If FontUnderline Then .lfUnderline = 1
+        .lfHeight = -CLng((FontSize * (1440# / Screen.TwipsPerPixelY)) / 72#)
     End With
+
+    If (FontOptions And FontPrinterFonts) <> 0 Then
+        printerDC = GetSafePrinterDC()
+        If printerDC = 0 Then
+            FontOptions = (FontOptions And (Not FontPrinterFonts)) Or FontScreenFonts
+        End If
+    End If
 
     With cf
-        .lStructSize = 92 ' LenB(cf)
+        .lStructSize = LenB(cf)
         .lpLogFont = VarPtr(lg)
-        .hwndOwner = GetActiveWindow
-        .hDC = Printer.hDC
-        If FontColor <> -1 Then
-            .rgbColors = FontColor
-        End If
-        If FontOptions = 0 Then FontOptions = 323
-        .flags = FontOptions
+        .hWndOwner = GetActiveWindow()
+        .hDC = printerDC
+        If FontColor <> -1 Then .rgbColors = FontColor
+        .Flags = FontOptions
     End With
 
-    If ChooseFont(cf) Then
+    If ChooseFontW(cf) <> 0 Then
         Set ShowFont = New StdFont
+        For X = 0 To LF_FACESIZE - 1
+            chCode = lg.lfFaceName(X)
+            If chCode = 0 Then Exit For
+            faceOut = faceOut & ChrW$(chCode)
+        Next X
+
         With ShowFont
-            .Name = StrConv(lg.lfFaceName, vbUnicode)
-            .Bold = (lg.lfWeight = 700)
-            .Italic = lg.lfItalic
-            .Strikethrough = lg.lfStrikeOut
-            .Underline = lg.lfUnderline
-            .size = Abs(Int((72 * lg.lfHeight) / (1440 / Screen.TwipsPerPixelY)))
+            .Name = faceOut
+            .Bold = (lg.lfWeight >= 700)
+            .Italic = (lg.lfItalic <> 0)
+            .Strikethrough = (lg.lfStrikeOut <> 0)
+            .Underline = (lg.lfUnderline <> 0)
+            If cf.iPointSize > 0 Then
+                .Size = cf.iPointSize / 10!
+            Else
+                .Size = Abs(CLng((72# * lg.lfHeight) / (1440# / Screen.TwipsPerPixelY)))
+            End If
             .Weight = lg.lfWeight
         End With
-
         FontColor = cf.rgbColors
     End If
-    On Error GoTo 0
-
 End Function
 
-Public Function ShowBrowse(Optional ByVal DialogTitle As String, Optional ByVal StartDir As String, Optional ByVal BrowseOptions As BROWSE_OPTIONS) As String
+' Shows the Windows Folder Browser dialog (Unicode-aware).
+Public Function ShowBrowse( _
+    Optional ByVal DialogTitle As String = vbNullString, _
+    Optional ByVal StartDir As String = vbNullString, _
+    Optional ByVal BrowseOptions As BROWSE_OPTIONS = BIF_NONE) As String
 
     Dim lpIDList As Long
-    Dim tBrowseInfo As BrowseInfo
+    Dim tBrowseInfo As BROWSEINFOW
+    Dim strDisplay As String
+    Dim strPath As String
+    Dim nullPos As Long
 
-    If Len(StartDir) = 0 Then
-        StartDir = CurDir$
-    End If
+    If Len(StartDir) = 0 Then StartDir = CurDir$
     strCurrentDirectory = StartDir
+    strDisplay = String$(MAX_PATH_BUF, vbNullChar)
+
+    If BrowseOptions = BIF_NONE Then
+        BrowseOptions = BIF_RETURNONLYFSDIRS Or BIF_DONTGOBELOWDOMAIN Or BIF_NEWDIALOGSTYLE
+    End If
 
     With tBrowseInfo
-        .hwndOwner = GetActiveWindow
-        .lpszTitle = DialogTitle
-        If BrowseOptions = BIF_NONE Then
-            ' UNTESTED: BIF_NEWDIALOGSTYLE may not work on win95/98 (works on winME) it adds the "new folder" button
-            BrowseOptions = BIF_DONTGOBELOWDOMAIN Or BIF_STATUSTEXT Or BIF_NEWDIALOGSTYLE
-        End If
+        .hWndOwner = GetActiveWindow()
+        If Len(DialogTitle) > 0 Then .lpszTitle = StrPtr(DialogTitle)
         .ulFlags = BrowseOptions
-        If Not InIDE Then
+        If Not IsIdeSafeGuard() Then
             .lpfnCallback = FunctionAddress(AddressOf BrowseCallbackProc)
         End If
-        .pszDisplayName = Space$(MAX_PATH)
+        .pszDisplayName = StrPtr(strDisplay)
     End With
 
-    lpIDList = SHBrowseForFolder(tBrowseInfo)
-
-    If (lpIDList) Then
-        ShowBrowse = Space$(260)
-        If SHGetPathFromIDList(lpIDList, ShowBrowse) Then
-            If InStr(ShowBrowse, vbNullChar) > 0 Then
-                ShowBrowse = Left$(ShowBrowse, InStr(ShowBrowse, vbNullChar) - 1)
-                GoTo Finished
+    lpIDList = SHBrowseForFolderW(tBrowseInfo)
+    If lpIDList <> 0 Then
+        strPath = String$(MAX_PATH_BUF, vbNullChar)
+        If SHGetPathFromIDListW(lpIDList, StrPtr(strPath)) <> 0 Then
+            nullPos = InStr(strPath, vbNullChar)
+            If nullPos > 1 Then
+                ShowBrowse = Left$(strPath, nullPos - 1)
             End If
         End If
-        ShowBrowse = ""
-Finished:
-        Call ILFree(ByVal lpIDList)
+        CoTaskMemFree lpIDList
     End If
-
 End Function
 
 Private Function BrowseCallbackProc(ByVal hWnd As Long, ByVal uMsg As Long, ByVal lp As Long, ByVal pData As Long) As Long
-
     Dim strBuffer As String
+    Dim nullPos As Long
 
     Select Case uMsg
-        Case 1       ' BFFM_INITIALIZED
-            Call SendMessageBrowse(hWnd, 1126, 1, ByVal strCurrentDirectory)
-
-        Case 2       ' BFFM_SELCHANGED
-            strBuffer = Space$(260)
-            If SHGetPathFromIDList(lp, strBuffer) Then
-                strBuffer = Left$(strBuffer, InStr(strBuffer, vbNullChar) - 1)
-                If strBuffer <> strCurrentDirectory Then
-                    Call SendMessageBrowse(hWnd, 1124, 0, ByVal strBuffer)
-                End If
+        Case BFFM_INITIALIZED
+            If Len(strCurrentDirectory) > 0 Then
+                SendMessageW hWnd, BFFM_SETSELECTIONW, 1, StrPtr(strCurrentDirectory)
             End If
 
-        Case 3       ' BFFM_VALIDATEFAILEDA
-        Case 4       ' BFFM_VALIDATEFAILEDW
+        Case BFFM_SELCHANGED
+            strBuffer = String$(MAX_PATH_BUF, vbNullChar)
+            If SHGetPathFromIDListW(lp, StrPtr(strBuffer)) <> 0 Then
+                nullPos = InStr(strBuffer, vbNullChar)
+                If nullPos > 1 Then
+                    strBuffer = Left$(strBuffer, nullPos - 1)
+                    If StrComp(strBuffer, strCurrentDirectory, vbTextCompare) <> 0 Then
+                        SendMessageW hWnd, BFFM_SETSTATUSTEXTW, 0, StrPtr(strBuffer)
+                    End If
+                End If
+            End If
     End Select
 
     BrowseCallbackProc = 0
-
 End Function
 
-' Assign a function pointer to a variable.
-Private Function FunctionAddress(Address As Long) As Long
-
+Private Function FunctionAddress(ByVal Address As Long) As Long
     FunctionAddress = Address
-
 End Function
 
-Function InIDE() As Boolean
+Private Function GetSafePrinterDC() As Long
     On Error Resume Next
-    Debug.Print 1 / 0
-    InIDE = (Err > 0)
+    GetSafePrinterDC = Printer.hDC
     On Error GoTo 0
+End Function
+
+Private Function MakeTrue(ByRef bFlag As Boolean) As Boolean
+    bFlag = True
+    MakeTrue = True
+End Function
+
+Private Function IsRunningInIde() As Boolean
+    Debug.Assert MakeTrue(IsRunningInIde)
+End Function
+Private Function IsIdeSafeGuard() As Boolean
+    IsIdeSafeGuard = IsRunningInIde()
+End Function
+
+' Folder browse dialog (Unicode-aware):
+' - sSelectedDir: initial folder selected in the tree (existing 3rd param for compatibility)
+' - sStartDir: optional top-level root folder; when omitted, defaults to Desktop/This PC (all drives)
+Public Function ShowBrowseFolder( _
+    ByVal hWndOwner As Long, _
+    ByVal sPrompt As String, _
+    Optional ByVal sSelectedDir As String = vbNullString, _
+    Optional ByVal BrowseOptions As BROWSE_OPTIONS = BIF_NEWDIALOGSTYLE Or BIF_RETURNONLYFSDIRS, _
+    Optional ByVal sStartDir As String = vbNullString) As String
+
+    Dim lpIDList As Long
+    Dim pIDLRoot As Long
+    Dim tBrowseInfo As BROWSEINFOW
+    Dim strDisplay As String
+    Dim strPath As String
+    Dim nullPos As Long
+
+    sSelectedDir = Trim$(sSelectedDir)
+    Do While Len(sSelectedDir) > 3 And Right$(sSelectedDir, 1) = "\"
+        sSelectedDir = Left$(sSelectedDir, Len(sSelectedDir) - 1)
+    Loop
+
+    sStartDir = Trim$(sStartDir)
+    If Len(sStartDir) = 2 And Right$(sStartDir, 1) = ":" Then
+        sStartDir = sStartDir & "\"
+    End If
+
+    If Len(sStartDir) > 0 Then
+        SHParseDisplayName StrPtr(sStartDir), 0&, pIDLRoot, 0&, 0&
+    End If
+
+    strCurrentDirectory = sSelectedDir
+    strDisplay = String$(MAX_PATH_BUF, vbNullChar)
+
+    If BrowseOptions = BIF_NONE Then
+        BrowseOptions = BIF_NEWDIALOGSTYLE Or BIF_RETURNONLYFSDIRS
+    End If
+
+    With tBrowseInfo
+        If hWndOwner <> 0 Then
+            .hWndOwner = hWndOwner
+        Else
+            .hWndOwner = GetActiveWindow()
+        End If
+        .pIDLRoot = pIDLRoot
+        If Len(sPrompt) > 0 Then .lpszTitle = StrPtr(sPrompt)
+        .ulFlags = BrowseOptions
+        If Len(sSelectedDir) > 0 Then
+            .lpfnCallback = FunctionAddress(AddressOf BrowseCallbackProc)
+        End If
+        .pszDisplayName = StrPtr(strDisplay)
+    End With
+
+    lpIDList = SHBrowseForFolderW(tBrowseInfo)
+    If pIDLRoot <> 0 Then
+        CoTaskMemFree pIDLRoot
+    End If
+
+    If lpIDList <> 0 Then
+        strPath = String$(MAX_PATH_BUF, vbNullChar)
+        If SHGetPathFromIDListW(lpIDList, StrPtr(strPath)) <> 0 Then
+            nullPos = InStr(strPath, vbNullChar)
+            If nullPos > 1 Then
+                ShowBrowseFolder = Left$(strPath, nullPos - 1)
+            End If
+        End If
+        CoTaskMemFree lpIDList
+    End If
 End Function
